@@ -3,6 +3,7 @@ pragma solidity 0.8.20;
 
 import {Test, console} from "forge-std/Test.sol";
 import {ArtToken} from "../src/ArtToken_vulnerable.sol";
+import {Attaquant} from "../src/ArtToken_Attaquant.sol";
 
 contract VulnerableTest is Test {
     ArtToken market;
@@ -97,5 +98,54 @@ contract VulnerableTest is Test {
         market.acheterOeuvre{value: 1 ether}(1);
 
         assertEq(karim.balance, 0.05 ether); // Karim got the 5% fee
+    }
+        function test_F7_redevanceAbusive() public {
+        vm.prank(sara);
+        market.creerOeuvre("art1", 200);
+        vm.prank(sara);
+        market.lancerEnchere(1, 0, 1);
+
+        address dan = makeAddr("dan");
+        vm.deal(dan, 1 ether);
+        vm.prank(dan);
+        market.placerOffre{value: 1 ether}(1);
+
+        vm.warp(block.timestamp + 2 hours); // jump in time
+        vm.expectRevert();
+        market.cloturerEnchere(1);
+    }
+
+    function test_F8_enchereBloquee() public {
+        vm.prank(sara);
+        market.creerOeuvre("art1", 10);
+        vm.prank(sara);
+        market.lancerEnchere(1, 0, 1);
+
+        Attaquant attaque = new Attaquant(market);
+        vm.deal(karim, 1 ether);
+        vm.prank(karim);
+        attaque.bloquerEnchere{value: 1 ether}(1);
+
+        address dan = makeAddr("dan");
+        vm.deal(dan, 2 ether);
+        vm.expectRevert(); // Dan cannot outbid
+        vm.prank(dan);
+        market.placerOffre{value: 2 ether}(1);
+    }
+
+    function test_F9_clotureImpossible() public {
+        Attaquant attaque = new Attaquant(market);
+        attaque.piegerEnchere();
+
+        address dan = makeAddr("dan");
+        vm.deal(dan, 1 ether);
+        vm.prank(dan);
+        market.placerOffre{value: 1 ether}(1);
+
+        vm.warp(block.timestamp + 2 hours);
+        vm.expectRevert();
+        market.cloturerEnchere(1);
+
+        assertEq(address(market).balance, 11 ether); // Dan's ETH is stuck
     }
 }
