@@ -4,10 +4,11 @@ pragma solidity 0.8.20;
 import {Test} from "forge-std/Test.sol";
 import {ArtToken} from "../src/ArtToken_Securise.sol";
 import {ArtToken as Ancien} from "../src/ArtToken_vulnerable.sol";
-import {Attaquant, AttaquantReentrance} from "../src/ArtToken_Attaquant.sol";
+import {AttaquantPrincipal, Attaquant, AttaquantReentrance} from "../src/ArtToken_Attaquant.sol";
 
 contract SecuriseTest is Test {
     ArtToken market;
+    AttaquantPrincipal pirate;
     address karim = makeAddr("karim");
     address sara = makeAddr("sara");
     address dan = makeAddr("dan");
@@ -15,6 +16,7 @@ contract SecuriseTest is Test {
     function setUp() public {
         market = new ArtToken();
         vm.deal(address(market), 10 ether);
+        pirate = new AttaquantPrincipal(_cible());
         vm.deal(karim, 2 ether);
         vm.deal(sara, 2 ether);
         vm.deal(dan, 2 ether);
@@ -38,7 +40,7 @@ contract SecuriseTest is Test {
         (, owner,,,,,) = market.oeuvres(id);
     }
 
-    // Same attack contract as before, aimed at the new market
+    // Same attack contracts as before, aimed at the new market
     function _cible() internal view returns (Ancien) {
         return Ancien(payable(address(market)));
     }
@@ -46,33 +48,34 @@ contract SecuriseTest is Test {
     function test_F1() public {
         vm.expectRevert("Pas admin");
         vm.prank(karim);
-        market.retirerFondsPlateforme();
+        pirate.f1_viderFonds();
     }
 
     function test_F2() public {
         vm.expectRevert("Pas proprietaire");
         vm.prank(karim);
-        market.mettreEnVente(1, 1);
+        pirate.f2_vendreOeuvreDesAutres{value: 1}(1);
     }
 
     function test_F3() public {
         _vendre();
         vm.prank(karim);
-        market.acheterOeuvre{value: 1 ether}(1);
-        assertEq(market.soldes(sara), 0.95 ether); // seller 0.85 + royalty 0.10
-        assertEq(market.soldes(karim), 0);
+        pirate.f3_acheterRembourse{value: 1 ether}(1);
+        assertEq(market.soldes(sara), 0.95 ether);
+        assertEq(market.soldes(address(pirate)), 0);
+        assertEq(address(pirate).balance, 0);
     }
 
     function test_F4() public {
         vm.expectRevert("Pas proprietaire");
         vm.prank(karim);
-        market.transfererOeuvre(1, karim);
+        pirate.f4_volerOeuvre(1);
     }
 
     function test_F5() public {
         vm.expectRevert("Pas admin");
         vm.prank(karim);
-        market.modifierFrais(200);
+        pirate.f5_bloquerVentes();
 
         vm.expectRevert("Frais trop eleves"); // even the admin
         market.modifierFrais(200);
@@ -81,13 +84,12 @@ contract SecuriseTest is Test {
     function test_F6() public {
         vm.expectRevert("Pas admin");
         vm.prank(karim);
-        market.modifierProprietaire(karim);
+        pirate.f6_prendrePlateforme();
     }
 
     function test_F7() public {
         vm.expectRevert("Redevance trop elevee");
-        vm.prank(sara);
-        market.creerOeuvre("art2", 200);
+        pirate.f7_redevanceAbusive();
     }
 
     function test_F8() public {
@@ -97,7 +99,7 @@ contract SecuriseTest is Test {
         attaque.bloquerEnchere{value: 1 ether}(1);
 
         vm.prank(dan);
-        market.placerOffre{value: 2 ether}(1); // now works
+        market.placerOffre{value: 2 ether}(1);
         assertEq(market.soldes(address(attaque)), 1 ether);
     }
 
@@ -108,22 +110,20 @@ contract SecuriseTest is Test {
         market.placerOffre{value: 1 ether}(2);
 
         vm.warp(block.timestamp + 2 hours);
-        market.cloturerEnchere(2); // now works
+        market.cloturerEnchere(2);
         assertEq(_proprietaire(2), dan);
     }
 
     function test_F10() public {
-        _enchere();
+        uint id = pirate.f10_preparer();
         vm.expectRevert("Enchere active");
-        vm.prank(sara);
-        market.transfererOeuvre(1, karim);
+        pirate.f10_transferer(id, karim);
     }
 
     function test_F11() public {
-        _enchere();
         vm.expectRevert("Proprietaire interdit");
-        vm.prank(sara);
-        market.placerOffre{value: 1 ether}(1);
+        vm.prank(karim);
+        pirate.f11_autoEnchere{value: 1 ether}();
     }
 
     function test_F12() public {
