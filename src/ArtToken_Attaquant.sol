@@ -22,3 +22,19 @@ contract Attaquant {
         market.lancerEnchere(id, 0, 1);
     }
 }
+// F12: tries to call the market again while receiving money
+contract AttaquantReentrance {
+    ArtToken market;
+
+    constructor(ArtToken _market) {
+        market = _market;
+    }
+
+    function acheter() external payable {
+        market.acheterOeuvre{value: msg.value}(1);
+    }
+
+    receive() external payable {
+        market.mettreEnVente(1, 1);
+    }
+}

@@ -3,8 +3,7 @@ pragma solidity 0.8.20;
 
 import {Test, console} from "forge-std/Test.sol";
 import {ArtToken} from "../src/ArtToken_vulnerable.sol";
-import {Attaquant} from "../src/ArtToken_Attaquant.sol";
-
+import {Attaquant, AttaquantReentrance} from "../src/ArtToken_Attaquant.sol";
 contract VulnerableTest is Test {
     ArtToken market;
     address karim = makeAddr("karim"); // hacker
@@ -147,5 +146,53 @@ contract VulnerableTest is Test {
         market.cloturerEnchere(1);
 
         assertEq(address(market).balance, 11 ether); // Dan's ETH is stuck
+    }
+        function test_F10_venteePendantEnchere() public {
+        vm.prank(sara);
+        market.creerOeuvre("art1", 10);
+        vm.prank(sara);
+        market.lancerEnchere(1, 0, 1);
+
+        address dan = makeAddr("dan");
+        vm.deal(dan, 1 ether);
+        vm.prank(dan);
+        market.placerOffre{value: 1 ether}(1);
+
+        address eve = makeAddr("eve");
+        vm.prank(sara);
+        market.transfererOeuvre(1, eve); // allowed during the auction
+
+        vm.warp(block.timestamp + 2 hours);
+        market.cloturerEnchere(1);
+
+        (, address owner,,,,,) = market.oeuvres(1);
+        assertEq(owner, dan); // Eve lost the artwork
+    }
+
+    function test_F11_autoEnchere() public {
+        vm.prank(sara);
+        market.creerOeuvre("art1", 10);
+        vm.prank(sara);
+        market.lancerEnchere(1, 0, 1);
+
+        vm.deal(sara, 2 ether);
+        vm.prank(sara);
+        market.placerOffre{value: 2 ether}(1); // bids on her own art
+
+        (, address best,,,) = market.encheres(1);
+        assertEq(best, sara);
+    }
+
+    function test_F12_reentranceLimitee() public {
+        vm.prank(sara);
+        market.creerOeuvre("art1", 10);
+        vm.prank(sara);
+        market.mettreEnVente(1, 1 ether);
+
+        AttaquantReentrance attaque = new AttaquantReentrance(market);
+        vm.deal(karim, 1 ether);
+        vm.expectRevert(); // transfer() gives too little gas
+        vm.prank(karim);
+        attaque.acheter{value: 1 ether}();
     }
 }
